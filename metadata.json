@@ -1,0 +1,6 @@
+{
+  "name": "ABU KARIM & BAWIT – IT MANAGEMENT SYSTEM",
+  "description": "منظومة متكاملة لإدارة تكنولوجيا المعلومات والتيار الخفيف في مركز طب أسرة أبو كريم ووحدة طب أسرة باويط",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1053 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVE HELPERS ====================
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isEmailVerified() { return isSignedIn(); }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'abdo12smeet@gmail.com';
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return exists(userDocPath());
+    }
+
+    function getUserDoc() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveUser() {
+      return isEmailVerified() && (
+        isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true)
+      );
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().role == 'admin')
+      );
+    }
+
+    function isInfoCenter() {
+      return isActiveUser() && hasUserDoc() && getUserDoc().role == 'info_center';
+    }
+
+    function isItOfficer() {
+      return isActiveUser() && (
+        isAdmin() || (hasUserDoc() && getUserDoc().role == 'it_officer')
+      );
+    }
+
+    function isSiteManager() {
+      return isActiveUser() && hasUserDoc() && getUserDoc().role == 'site_manager';
+    }
+
+    function canAccessSite(siteId) {
+      return isAdmin()
+        || isInfoCenter()
+        || (isItOfficer() && (getUserDoc().assignedSite == 'all' || getUserDoc().assignedSite == siteId))
+        || (isActiveUser() && hasUserDoc() && getUserDoc().assignedSite == siteId);
+    }
+
+    function canManageSiteTech(siteId) {
+      return isAdmin()
+        || (isItOfficer() && (getUserDoc().assignedSite == 'all' || getUserDoc().assignedSite == siteId));
+    }
+
+    function canAccessCctv(siteId) {
+      return isAdmin()
+        || (isActiveUser() && hasUserDoc() && getUserDoc().cctvAuthorized == true && (isInfoCenter() || isItOfficer() || isSiteManager()) && canAccessSite(siteId));
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isValidSiteIdField(siteId) {
+      return siteId is string && siteId.size() >= 2 && siteId.size() <= 64 && siteId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+
+    function isValidSite(data) {
+      return data.keys().hasAll(['siteCode', 'nameAr', 'nameEn', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['siteCode', 'nameAr', 'nameEn', 'directorate', 'address', 'siteType', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.siteCode is string && data.siteCode.size() >= 2 && data.siteCode.size() <= 16 && data.siteCode.matches('^[A-Z0-9_\\-]+$')
+        && data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 120
+        && data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 120
+        && optStr(data, 'directorate', 120)
+        && optStr(data, 'address', 250)
+        && (!('siteType' in data) || data.siteType in ['center', 'unit', 'admin_dept'])
+        && data.isActive is bool
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'assignedSite', 'isActive', 'cctvAuthorized', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'role', 'assignedSite', 'department', 'isActive', 'cctvAuthorized', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && optStr(data, 'phone', 32)
+        && data.role in ['admin', 'info_center', 'it_officer', 'site_manager', 'user']
+        && data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 64 && data.assignedSite.matches('^[a-zA-Z0-9_\\-]+$')
+        && optStr(data, 'department', 100)
+        && data.isActive is bool
+        && data.cctvAuthorized is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'assignedSite', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'assignedSite', 'department', 'isActive', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'info_center', 'it_officer', 'site_manager', 'user']
+        && data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 64 && data.assignedSite.matches('^[a-zA-Z0-9_\\-]+$')
+        && optStr(data, 'department', 100)
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'assignedSite', 'cctvAuthorized', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'assignedSite', 'department', 'cctvAuthorized', 'createdBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'info_center', 'it_officer', 'site_manager', 'user']
+        && data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 64 && data.assignedSite.matches('^[a-zA-Z0-9_\\-]+$')
+        && optStr(data, 'department', 100)
+        && data.cctvAuthorized is bool
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll(['assetCode', 'name', 'category', 'siteId', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'assetCode', 'name', 'category', 'brand', 'model', 'serialNumber',
+          'receivedDate', 'siteId', 'roomOrDept', 'custodianName', 'status',
+          'specs', 'ipAddress', 'macAddress', 'lastMaintenanceDate', 'warrantyUntil',
+          'imageDataUrl', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.assetCode is string && data.assetCode.size() >= 3 && data.assetCode.size() <= 64 && data.assetCode.matches('^[A-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.category in ['desktop', 'laptop', 'printer', 'copier', 'fax', 'network', 'fingerprint', 'dvr_nvr', 'camera', 'ups', 'other']
+        && optStr(data, 'brand', 80)
+        && optStr(data, 'model', 100)
+        && optStr(data, 'serialNumber', 100)
+        && optStr(data, 'receivedDate', 32)
+        && isValidSiteIdField(data.siteId)
+        && optStr(data, 'roomOrDept', 120)
+        && optStr(data, 'custodianName', 120)
+        && data.status in ['operational', 'degraded', 'needs_maintenance', 'stopped', 'out_of_service', 'uninspected']
+        && optStr(data, 'specs', 600)
+        && optStr(data, 'ipAddress', 45)
+        && optStr(data, 'macAddress', 32)
+        && optStr(data, 'lastMaintenanceDate', 32)
+        && optStr(data, 'warrantyUntil', 32)
+        && optStr(data, 'imageDataUrl', 150000)
+        && optStr(data, 'notes', 1000)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssetMovement(data) {
+      return data.keys().hasAll(['assetId', 'assetCode', 'assetName', 'fromSiteId', 'toSiteId', 'movedBy', 'movedAt', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'assetId', 'assetCode', 'assetName', 'fromSiteId', 'toSiteId',
+          'fromRoom', 'toRoom', 'fromCustodian', 'toCustodian', 'reason',
+          'movedBy', 'movedAt', 'createdBy', 'createdAt'
+        ])
+        && isValidId(data.assetId)
+        && data.assetCode is string && data.assetCode.size() <= 64
+        && data.assetName is string && data.assetName.size() <= 150
+        && isValidSiteIdField(data.fromSiteId)
+        && isValidSiteIdField(data.toSiteId)
+        && optStr(data, 'fromRoom', 120)
+        && optStr(data, 'toRoom', 120)
+        && optStr(data, 'fromCustodian', 120)
+        && optStr(data, 'toCustodian', 120)
+        && optStr(data, 'reason', 400)
+        && data.movedBy is string && data.movedBy.size() <= 120
+        && data.movedAt is string && data.movedAt.size() <= 32
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll(['ticketNumber', 'siteId', 'reporterId', 'reporterName', 'problemDescription', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ticketNumber', 'siteId', 'reporterId', 'reporterName', 'department',
+          'deviceCategory', 'assetId', 'assetCode', 'problemDescription', 'priority',
+          'status', 'assignedTo', 'attachmentDataUrl', 'attachmentName',
+          'rootCause', 'inspectionSteps', 'actionTaken', 'partsUsed',
+          'repairedAt', 'resolutionDurationMinutes', 'technicianName', 'closureNotes',
+          'dueAt', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.ticketNumber is string && data.ticketNumber.size() >= 3 && data.ticketNumber.size() <= 64 && data.ticketNumber.matches('^[A-Z0-9_\\-]+$')
+        && isValidSiteIdField(data.siteId)
+        && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120
+        && optStr(data, 'department', 120)
+        && optStr(data, 'deviceCategory', 64)
+        && optStr(data, 'assetId', 128)
+        && optStr(data, 'assetCode', 64)
+        && data.problemDescription is string && data.problemDescription.size() >= 3 && data.problemDescription.size() <= 1500
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.status in ['new', 'open', 'in_progress', 'awaiting_parts', 'escalated', 'resolved', 'closed']
+        && optStr(data, 'assignedTo', 120)
+        && optStr(data, 'attachmentDataUrl', 150000)
+        && optStr(data, 'attachmentName', 160)
+        && optStr(data, 'rootCause', 600)
+        && optStr(data, 'inspectionSteps', 1000)
+        && optStr(data, 'actionTaken', 1000)
+        && optStr(data, 'partsUsed', 400)
+        && optStr(data, 'repairedAt', 32)
+        && optNum(data, 'resolutionDurationMinutes')
+        && optStr(data, 'technicianName', 120)
+        && optStr(data, 'closureNotes', 1000)
+        && optStr(data, 'dueAt', 32)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNetworkDevice(data) {
+      return data.keys().hasAll(['siteId', 'code', 'name', 'deviceType', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'code', 'name', 'deviceType', 'brand', 'model', 'roomOrRack',
+          'ipAddress', 'macAddress', 'totalPorts', 'uplinkDeviceId', 'ispProvider',
+          'status', 'lastCheckDate', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.code is string && data.code.size() <= 64 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.deviceType in ['router', 'switch', 'patch_panel', 'access_point', 'rack', 'isp_line', 'cable_trunk']
+        && optStr(data, 'brand', 80)
+        && optStr(data, 'model', 100)
+        && optStr(data, 'roomOrRack', 120)
+        && optStr(data, 'ipAddress', 45)
+        && optStr(data, 'macAddress', 32)
+        && optNum(data, 'totalPorts')
+        && optStr(data, 'uplinkDeviceId', 128)
+        && optStr(data, 'ispProvider', 120)
+        && data.status in ['operational', 'degraded', 'stopped', 'maintenance']
+        && optStr(data, 'lastCheckDate', 32)
+        && optStr(data, 'notes', 1000)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNetworkPoint(data) {
+      return data.keys().hasAll(['siteId', 'pointCode', 'room', 'pointNumber', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'pointCode', 'room', 'pointNumber', 'switchId', 'switchName',
+          'switchPort', 'patchPanelPort', 'ipAddress', 'status', 'lastTestDate',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.pointCode is string && data.pointCode.size() >= 1 && data.pointCode.size() <= 64
+        && data.room is string && data.room.size() >= 1 && data.room.size() <= 120
+        && data.pointNumber is string && data.pointNumber.size() >= 1 && data.pointNumber.size() <= 32
+        && optStr(data, 'switchId', 128)
+        && optStr(data, 'switchName', 120)
+        && optStr(data, 'switchPort', 32)
+        && optStr(data, 'patchPanelPort', 32)
+        && optStr(data, 'ipAddress', 45)
+        && data.status in ['active', 'inactive', 'faulty', 'reserved']
+        && optStr(data, 'lastTestDate', 32)
+        && optStr(data, 'notes', 600)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInternetOutage(data) {
+      return data.keys().hasAll(['siteId', 'ispProvider', 'startedAt', 'cause', 'status', 'recordedBy', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'ispProvider', 'startedAt', 'endedAt', 'durationMinutes',
+          'cause', 'actionTaken', 'status', 'recordedBy', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.ispProvider is string && data.ispProvider.size() >= 1 && data.ispProvider.size() <= 120
+        && data.startedAt is string && data.startedAt.size() >= 4 && data.startedAt.size() <= 40
+        && optStr(data, 'endedAt', 40)
+        && optNum(data, 'durationMinutes')
+        && data.cause is string && data.cause.size() >= 1 && data.cause.size() <= 600
+        && optStr(data, 'actionTaken', 600)
+        && data.status in ['ongoing', 'resolved']
+        && data.recordedBy is string && data.recordedBy.size() <= 120
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCctvSystem(data) {
+      return data.keys().hasAll(['siteId', 'itemType', 'code', 'name', 'imageStatus', 'recordingStatus', 'hddStatus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'itemType', 'code', 'name', 'locationDirection', 'cameraType',
+          'ipAddress', 'dvrId', 'dvrName', 'channelNumber', 'imageStatus',
+          'recordingStatus', 'storageCapacity', 'hddStatus', 'lastCheckDate',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.itemType in ['dvr_nvr', 'camera']
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && optStr(data, 'locationDirection', 150)
+        && optStr(data, 'cameraType', 80)
+        && optStr(data, 'ipAddress', 45)
+        && optStr(data, 'dvrId', 128)
+        && optStr(data, 'dvrName', 120)
+        && optStr(data, 'channelNumber', 24)
+        && data.imageStatus in ['clear', 'blurry', 'no_signal', 'na']
+        && data.recordingStatus in ['recording', 'stopped', 'intermittent']
+        && optStr(data, 'storageCapacity', 64)
+        && data.hddStatus in ['healthy', 'warning', 'failed', 'na']
+        && optStr(data, 'lastCheckDate', 32)
+        && optStr(data, 'notes', 800)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCctvCheck(data) {
+      return data.keys().hasAll(['siteId', 'checkType', 'targetCode', 'imageVisible', 'recordingHealthy', 'dvrWorking', 'storageHealthy', 'coverageOk', 'status', 'inspectorName', 'checkDate', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'siteId', 'checkType', 'targetCode', 'imageVisible', 'recordingHealthy',
+          'dvrWorking', 'storageHealthy', 'coverageOk', 'faultDescription',
+          'actionTaken', 'status', 'inspectorName', 'checkDate', 'createdBy', 'createdAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.checkType in ['periodic_check', 'fault']
+        && data.targetCode is string && data.targetCode.size() <= 64
+        && data.imageVisible is bool
+        && data.recordingHealthy is bool
+        && data.dvrWorking is bool
+        && data.storageHealthy is bool
+        && data.coverageOk is bool
+        && optStr(data, 'faultDescription', 800)
+        && optStr(data, 'actionTaken', 800)
+        && data.status in ['passed', 'open_fault', 'resolved']
+        && data.inspectorName is string && data.inspectorName.size() <= 120
+        && data.checkDate is string && data.checkDate.size() <= 32
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFingerprintDevice(data) {
+      return data.keys().hasAll(['siteId', 'deviceCode', 'name', 'connectionStatus', 'syncStatus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'deviceCode', 'name', 'model', 'serialNumber', 'ipAddress',
+          'macAddress', 'linkedSoftware', 'connectionStatus', 'syncStatus',
+          'lastSyncAt', 'lastMaintenanceAt', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.deviceCode is string && data.deviceCode.size() >= 1 && data.deviceCode.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && optStr(data, 'model', 100)
+        && optStr(data, 'serialNumber', 100)
+        && optStr(data, 'ipAddress', 45)
+        && optStr(data, 'macAddress', 32)
+        && optStr(data, 'linkedSoftware', 120)
+        && data.connectionStatus in ['connected', 'disconnected', 'unstable']
+        && data.syncStatus in ['synced', 'failed', 'pending']
+        && optStr(data, 'lastSyncAt', 40)
+        && optStr(data, 'lastMaintenanceAt', 32)
+        && optStr(data, 'notes', 800)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFingerprintLog(data) {
+      return data.keys().hasAll(['siteId', 'deviceId', 'deviceCode', 'logType', 'issueCategory', 'description', 'responsibleName', 'status', 'eventDate', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'siteId', 'deviceId', 'deviceCode', 'logType', 'issueCategory',
+          'description', 'settingsChanged', 'responsibleName', 'status',
+          'actionTaken', 'eventDate', 'createdBy', 'createdAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.deviceId is string && data.deviceId.size() <= 128
+        && data.deviceCode is string && data.deviceCode.size() <= 64
+        && data.logType in ['issue', 'settings_change']
+        && data.issueCategory in ['offline', 'sync_failed', 'missing_punches', 'network_error', 'hardware_fault', 'settings_update']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 800
+        && optStr(data, 'settingsChanged', 500)
+        && data.responsibleName is string && data.responsibleName.size() <= 120
+        && data.status in ['open', 'resolved', 'logged']
+        && optStr(data, 'actionTaken', 800)
+        && data.eventDate is string && data.eventDate.size() <= 40
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLowCurrentSystem(data) {
+      return data.keys().hasAll(['siteId', 'systemCategory', 'name', 'quantity', 'operationalStatus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'systemCategory', 'name', 'components', 'quantity', 'manufacturer',
+          'model', 'operationalStatus', 'lastInspectionDate', 'nextInspectionDate',
+          'faultsSummary', 'maintenanceSummary', 'responsibleAuthority',
+          'needsAndRequests', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.systemCategory in ['cctv', 'network', 'fire_alarm', 'public_address', 'intercom', 'ups', 'other']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && optStr(data, 'components', 800)
+        && data.quantity is number && data.quantity >= 0
+        && optStr(data, 'manufacturer', 120)
+        && optStr(data, 'model', 120)
+        && data.operationalStatus in ['operational', 'partial', 'needs_inspection', 'stopped', 'referred']
+        && optStr(data, 'lastInspectionDate', 32)
+        && optStr(data, 'nextInspectionDate', 32)
+        && optStr(data, 'faultsSummary', 800)
+        && optStr(data, 'maintenanceSummary', 800)
+        && optStr(data, 'responsibleAuthority', 160)
+        && optStr(data, 'needsAndRequests', 800)
+        && optStr(data, 'notes', 800)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLowCurrentInspection(data) {
+      return data.keys().hasAll(['siteId', 'systemId', 'systemName', 'inspectionDate', 'findings', 'status', 'inspectorName', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'siteId', 'systemId', 'systemName', 'systemCategory', 'inspectionDate',
+          'nextInspectionDate', 'findings', 'referredToAuthority', 'referralRef',
+          'status', 'inspectorName', 'createdBy', 'createdAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.systemId is string && data.systemId.size() <= 128
+        && data.systemName is string && data.systemName.size() <= 150
+        && optStr(data, 'systemCategory', 64)
+        && data.inspectionDate is string && data.inspectionDate.size() <= 32
+        && optStr(data, 'nextInspectionDate', 32)
+        && data.findings is string && data.findings.size() >= 1 && data.findings.size() <= 1000
+        && optStr(data, 'referredToAuthority', 160)
+        && optStr(data, 'referralRef', 100)
+        && data.status in ['ok', 'needs_followup', 'referred_specialist']
+        && data.inspectorName is string && data.inspectorName.size() <= 120
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUpsUnit(data) {
+      return data.keys().hasAll(['siteId', 'upsCode', 'name', 'capacityVaW', 'operationalStatus', 'batteryStatus', 'needsSpecialist', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'upsCode', 'name', 'brand', 'model', 'capacityVaW', 'connectedDevices',
+          'operationalStatus', 'batteryStatus', 'lastTestDate', 'runtimeMinutes',
+          'lastMaintenanceDate', 'nextMaintenanceDate', 'needsSpecialist',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.upsCode is string && data.upsCode.size() >= 1 && data.upsCode.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && optStr(data, 'brand', 80)
+        && optStr(data, 'model', 100)
+        && data.capacityVaW is string && data.capacityVaW.size() >= 1 && data.capacityVaW.size() <= 64
+        && optStr(data, 'connectedDevices', 400)
+        && data.operationalStatus in ['operational', 'warning', 'stopped']
+        && data.batteryStatus in ['healthy', 'weak', 'replace_immediately']
+        && optStr(data, 'lastTestDate', 32)
+        && optNum(data, 'runtimeMinutes')
+        && optStr(data, 'lastMaintenanceDate', 32)
+        && optStr(data, 'nextMaintenanceDate', 32)
+        && data.needsSpecialist is bool
+        && optStr(data, 'notes', 800)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['siteId', 'itemCode', 'name', 'category', 'currentQuantity', 'minThreshold', 'unit', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'itemCode', 'name', 'category', 'currentQuantity', 'minThreshold',
+          'unit', 'lastSupplier', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.itemCode is string && data.itemCode.size() >= 1 && data.itemCode.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.category in ['toner', 'drum', 'cables', 'rj45', 'power_adapter', 'pc_parts', 'ups_battery', 'network_supplies', 'other']
+        && data.currentQuantity is number && data.currentQuantity >= 0
+        && data.minThreshold is number && data.minThreshold >= 0
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && optStr(data, 'lastSupplier', 120)
+        && optStr(data, 'notes', 600)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryMovement(data) {
+      return data.keys().hasAll(['siteId', 'itemId', 'itemName', 'movementType', 'quantity', 'movementDate', 'recordedBy', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'siteId', 'itemId', 'itemName', 'movementType', 'quantity',
+          'recipientOrDept', 'supplier', 'movementDate', 'notes',
+          'recordedBy', 'createdBy', 'createdAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && isValidId(data.itemId)
+        && data.itemName is string && data.itemName.size() <= 150
+        && data.movementType in ['in', 'out']
+        && data.quantity is number && data.quantity > 0
+        && optStr(data, 'recipientOrDept', 150)
+        && optStr(data, 'supplier', 150)
+        && data.movementDate is string && data.movementDate.size() <= 32
+        && optStr(data, 'notes', 500)
+        && data.recordedBy is string && data.recordedBy.size() <= 120
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPreventiveTask(data) {
+      return data.keys().hasAll(['siteId', 'frequency', 'targetName', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'frequency', 'targetName', 'dueDate', 'checklistItems',
+          'checkResult', 'status', 'executorName', 'executedDate',
+          'nextCheckDate', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.frequency in ['daily', 'weekly', 'monthly', 'quarterly', 'annual']
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 160
+        && data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 32
+        && optStr(data, 'checklistItems', 1200)
+        && optStr(data, 'checkResult', 600)
+        && data.status in ['pending', 'completed', 'overdue']
+        && optStr(data, 'executorName', 120)
+        && optStr(data, 'executedDate', 32)
+        && optStr(data, 'nextCheckDate', 32)
+        && optStr(data, 'notes', 800)
+        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentRecord(data) {
+      return data.keys().hasAll(['siteId', 'title', 'docType', 'linkedEntityType', 'uploadedBy', 'uploadedByName', 'createdAt'])
+        && data.keys().hasOnly([
+          'siteId', 'title', 'docType', 'linkedEntityType', 'linkedEntityId',
+          'linkedEntityCode', 'fileName', 'mimeType', 'fileDataUrl', 'externalUrl',
+          'notes', 'uploadedBy', 'uploadedByName', 'createdAt'
+        ])
+        && isValidSiteIdField(data.siteId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.docType in ['device_photo', 'handover', 'maintenance_report', 'fault_memo', 'quotation', 'warranty', 'network_diagram', 'inspection_report', 'supply_request', 'other']
+        && data.linkedEntityType in ['site', 'asset', 'ticket', 'low_current', 'network']
+        && optStr(data, 'linkedEntityId', 128)
+        && optStr(data, 'linkedEntityCode', 80)
+        && optStr(data, 'fileName', 180)
+        && optStr(data, 'mimeType', 100)
+        && optStr(data, 'fileDataUrl', 250000)
+        && optStr(data, 'externalUrl', 500)
+        && optStr(data, 'notes', 800)
+        && data.uploadedBy is string && data.uploadedBy.size() <= 128 && data.uploadedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uploadedByName is string && data.uploadedByName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['userId', 'userName', 'action', 'module', 'details', 'siteId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'action', 'module', 'targetId', 'details', 'siteId', 'createdAt'])
+        && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userName is string && data.userName.size() <= 120
+        && data.action is string && data.action.size() <= 80
+        && data.module is string && data.module.size() <= 80
+        && optStr(data, 'targetId', 128)
+        && data.details is string && data.details.size() <= 800
+        && isValidSiteIdField(data.siteId)
+        && data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION MATCH BLOCKS ====================
+
+    match /sites/{siteId} {
+      allow get: if isValidId(siteId) && isEmailVerified();
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().role in ['admin', 'info_center']) || resource.data.isActive == true);
+      allow create: if isValidId(siteId) && isAdmin() && isValidSite(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(siteId) && isAdmin() && isValidSite(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['siteCode', 'nameAr', 'nameEn', 'directorate', 'address', 'siteType', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(siteId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isEmailVerified() && (request.auth.uid == userId || isAdmin());
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().role == 'admin'));
+      allow create: if isValidId(userId) && isEmailVerified() && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'user'
+            && incoming().cctvAuthorized == false
+            && incoming().isActive == true
+            && incoming().assignedSite != 'all'
+            && (
+              incoming().assignedSite in ['abu_karim', 'bawit']
+              || exists(/databases/$(database)/documents/sites/$(incoming().assignedSite))
+            )
+          )
+        );
+      allow update: if isValidId(userId) && isEmailVerified() && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'role', 'assignedSite', 'department', 'isActive', 'cctvAuthorized', 'updatedAt']))
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().assignedSite == existing().assignedSite
+            && incoming().isActive == existing().isActive
+            && incoming().cctvAuthorized == existing().cctvAuthorized
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'department', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /staffProfiles/{userId} {
+      allow get: if isValidId(userId) && isActiveUser() && (request.auth.uid == userId || isAdmin() || isInfoCenter() || (isItOfficer() && (getUserDoc().assignedSite == 'all' || existing().assignedSite == getUserDoc().assignedSite)) || (isSiteManager() && existing().assignedSite == getUserDoc().assignedSite));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (resource.data.uid == request.auth.uid) || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || (getUserDoc().role == 'it_officer' && (getUserDoc().assignedSite == 'all' || resource.data.assignedSite == getUserDoc().assignedSite)) || (getUserDoc().role == 'site_manager' && resource.data.assignedSite == getUserDoc().assignedSite))));
+      allow create: if isValidId(userId) && isEmailVerified() && isValidStaffProfile(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == 'user'
+            && incoming().isActive == true
+            && incoming().assignedSite != 'all'
+            && (
+              incoming().assignedSite in ['abu_karim', 'bawit']
+              || exists(/databases/$(database)/documents/sites/$(incoming().assignedSite))
+            )
+          )
+        );
+      allow update: if isValidId(userId) && isEmailVerified() && isValidStaffProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedSite', 'department', 'isActive', 'updatedAt']))
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().assignedSite == existing().assignedSite
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId) && isEmailVerified() && (isAdmin() || existing().email == request.auth.token.email);
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || resource.data.email == request.auth.token.email);
+      allow create: if isValidId(inviteId) && isAdmin() && isValidInvitation(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(inviteId) && isAdmin() && isValidInvitation(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'assignedSite', 'department', 'cctvAuthorized']);
+      allow delete: if isValidId(inviteId) && (isAdmin() || existing().email == request.auth.token.email);
+    }
+
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId) && isActiveUser() && canAccessSite(existing().siteId);
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)));
+      allow create: if isValidId(assetId) && isActiveUser() && isValidAsset(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(assetId) && isActiveUser() && isValidAsset(incoming())
+        && canManageSiteTech(existing().siteId)
+        && (incoming().siteId == existing().siteId || canManageSiteTech(incoming().siteId))
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'assetCode', 'name', 'category', 'brand', 'model', 'serialNumber',
+          'receivedDate', 'siteId', 'roomOrDept', 'custodianName', 'status',
+          'specs', 'ipAddress', 'macAddress', 'lastMaintenanceDate', 'warrantyUntil',
+          'imageDataUrl', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(assetId) && isAdmin();
+    }
+
+    match /assetMovements/{movementId} {
+      allow get: if isValidId(movementId) && isActiveUser() && (canAccessSite(existing().fromSiteId) || canAccessSite(existing().toSiteId));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || getUserDoc().assignedSite == 'all' || resource.data.fromSiteId == getUserDoc().assignedSite || resource.data.toSiteId == getUserDoc().assignedSite)));
+      allow create: if isValidId(movementId) && isActiveUser() && isValidAssetMovement(incoming())
+        && canManageSiteTech(incoming().fromSiteId)
+        && exists(/databases/$(database)/documents/assets/$(incoming().assetId))
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(movementId) && isAdmin();
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isActiveUser() && (
+        isAdmin()
+        || isInfoCenter()
+        || (isItOfficer() && canAccessSite(existing().siteId))
+        || (isSiteManager() && canAccessSite(existing().siteId))
+        || existing().reporterId == request.auth.uid
+      );
+      allow list: if isEmailVerified() && (
+        isBootstrappedAdmin()
+        || resource.data.reporterId == request.auth.uid
+        || (hasUserDoc() && getUserDoc().isActive == true && (
+          getUserDoc().role in ['admin', 'info_center']
+          || (getUserDoc().role in ['it_officer', 'site_manager'] && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite))
+        ))
+      );
+      allow create: if isValidId(ticketId) && isActiveUser() && isValidTicket(incoming())
+        && canAccessSite(incoming().siteId)
+        && (isAdmin() || incoming().reporterId == request.auth.uid)
+        && incoming().createdBy == request.auth.uid
+        && (isAdmin() || incoming().status == 'new')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId) && isActiveUser() && isValidTicket(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().reporterId == existing().reporterId
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            canManageSiteTech(existing().siteId)
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'department', 'deviceCategory', 'assetId', 'assetCode', 'problemDescription',
+              'priority', 'status', 'assignedTo', 'attachmentDataUrl', 'attachmentName',
+              'rootCause', 'inspectionSteps', 'actionTaken', 'partsUsed',
+              'repairedAt', 'resolutionDurationMinutes', 'technicianName', 'closureNotes',
+              'dueAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /networkDevices/{deviceId} {
+      allow get: if isValidId(deviceId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(deviceId) && isActiveUser() && isValidNetworkDevice(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isActiveUser() && isValidNetworkDevice(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'deviceType', 'brand', 'model', 'roomOrRack',
+          'ipAddress', 'macAddress', 'totalPorts', 'uplinkDeviceId', 'ispProvider',
+          'status', 'lastCheckDate', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    match /networkPoints/{pointId} {
+      allow get: if isValidId(pointId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(pointId) && isActiveUser() && isValidNetworkPoint(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pointId) && isActiveUser() && isValidNetworkPoint(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pointCode', 'room', 'pointNumber', 'switchId', 'switchName',
+          'switchPort', 'patchPanelPort', 'ipAddress', 'status', 'lastTestDate',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pointId) && isAdmin();
+    }
+
+    match /internetOutages/{outageId} {
+      allow get: if isValidId(outageId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(outageId) && isActiveUser() && isValidInternetOutage(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(outageId) && isActiveUser() && isValidInternetOutage(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ispProvider', 'startedAt', 'endedAt', 'durationMinutes', 'cause',
+          'actionTaken', 'status', 'recordedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(outageId) && isAdmin();
+    }
+
+    match /cctvSystems/{cctvId} {
+      allow get: if isValidId(cctvId) && canAccessCctv(existing().siteId);
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().cctvAuthorized == true && getUserDoc().role in ['admin', 'info_center', 'it_officer', 'site_manager'] && (getUserDoc().role in ['admin', 'info_center'] || getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)));
+      allow create: if isValidId(cctvId) && isActiveUser() && isValidCctvSystem(incoming())
+        && canAccessCctv(incoming().siteId)
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cctvId) && isActiveUser() && isValidCctvSystem(incoming())
+        && canAccessCctv(existing().siteId)
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'itemType', 'code', 'name', 'locationDirection', 'cameraType', 'ipAddress',
+          'dvrId', 'dvrName', 'channelNumber', 'imageStatus', 'recordingStatus',
+          'storageCapacity', 'hddStatus', 'lastCheckDate', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(cctvId) && isAdmin();
+    }
+
+    match /cctvChecks/{checkId} {
+      allow get: if isValidId(checkId) && canAccessCctv(existing().siteId);
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().cctvAuthorized == true && getUserDoc().role in ['admin', 'info_center', 'it_officer', 'site_manager'] && (getUserDoc().role in ['admin', 'info_center'] || getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)));
+      allow create: if isValidId(checkId) && isActiveUser() && isValidCctvCheck(incoming())
+        && canAccessCctv(incoming().siteId)
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(checkId) && isActiveUser() && isValidCctvCheck(incoming())
+        && canAccessCctv(existing().siteId)
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['actionTaken', 'status']);
+      allow delete: if isValidId(checkId) && isAdmin();
+    }
+
+    match /fingerprintDevices/{deviceId} {
+      allow get: if isValidId(deviceId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(deviceId) && isActiveUser() && isValidFingerprintDevice(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isActiveUser() && isValidFingerprintDevice(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'deviceCode', 'name', 'model', 'serialNumber', 'ipAddress', 'macAddress',
+          'linkedSoftware', 'connectionStatus', 'syncStatus', 'lastSyncAt',
+          'lastMaintenanceAt', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    match /fingerprintLogs/{logId} {
+      allow get: if isValidId(logId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(logId) && isActiveUser() && isValidFingerprintLog(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(logId) && isActiveUser() && isValidFingerprintLog(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actionTaken']);
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /lowCurrentSystems/{sysId} {
+      allow get: if isValidId(sysId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(sysId) && isActiveUser() && isValidLowCurrentSystem(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sysId) && isActiveUser() && isValidLowCurrentSystem(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'systemCategory', 'name', 'components', 'quantity', 'manufacturer', 'model',
+          'operationalStatus', 'lastInspectionDate', 'nextInspectionDate',
+          'faultsSummary', 'maintenanceSummary', 'responsibleAuthority',
+          'needsAndRequests', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sysId) && isAdmin();
+    }
+
+    match /lowCurrentInspections/{inspId} {
+      allow get: if isValidId(inspId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(inspId) && isActiveUser() && isValidLowCurrentInspection(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(inspId) && isAdmin() && isValidLowCurrentInspection(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referredToAuthority', 'referralRef', 'nextInspectionDate']);
+      allow delete: if isValidId(inspId) && isAdmin();
+    }
+
+    match /upsUnits/{upsId} {
+      allow get: if isValidId(upsId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(upsId) && isActiveUser() && isValidUpsUnit(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(upsId) && isActiveUser() && isValidUpsUnit(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'upsCode', 'name', 'brand', 'model', 'capacityVaW', 'connectedDevices',
+          'operationalStatus', 'batteryStatus', 'lastTestDate', 'runtimeMinutes',
+          'lastMaintenanceDate', 'nextMaintenanceDate', 'needsSpecialist',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(upsId) && isAdmin();
+    }
+
+    match /inventoryItems/{itemId} {
+      allow get: if isValidId(itemId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(itemId) && isActiveUser() && isValidInventoryItem(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && isActiveUser() && isValidInventoryItem(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'itemCode', 'name', 'category', 'currentQuantity', 'minThreshold',
+          'unit', 'lastSupplier', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /inventoryMovements/{movId} {
+      allow get: if isValidId(movId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(movId) && isActiveUser() && isValidInventoryMovement(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && existsAfter(/databases/$(database)/documents/inventoryItems/$(incoming().itemId))
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(movId) && isAdmin();
+    }
+
+    match /preventiveTasks/{taskId} {
+      allow get: if isValidId(taskId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(taskId) && isActiveUser() && isValidPreventiveTask(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId) && isActiveUser() && isValidPreventiveTask(incoming())
+        && canManageSiteTech(existing().siteId)
+        && incoming().siteId == existing().siteId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'frequency', 'targetName', 'dueDate', 'checklistItems', 'checkResult',
+          'status', 'executorName', 'executedDate', 'nextCheckDate', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && isActiveUser() && (isAdmin() || isInfoCenter() || ((isItOfficer() || isSiteManager()) && canAccessSite(existing().siteId)));
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && (getUserDoc().role in ['admin', 'info_center'] || ((getUserDoc().role in ['it_officer', 'site_manager']) && (getUserDoc().assignedSite == 'all' || resource.data.siteId == getUserDoc().assignedSite)))));
+      allow create: if isValidId(docId) && isActiveUser() && isValidDocumentRecord(incoming())
+        && canManageSiteTech(incoming().siteId)
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || (hasUserDoc() && getUserDoc().isActive == true && getUserDoc().role == 'admin'));
+      allow create: if isValidId(logId) && isActiveUser() && isValidAuditLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

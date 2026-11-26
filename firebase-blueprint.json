@@ -1,0 +1,593 @@
+{
+  "entities": {
+    "Site": {
+      "title": "Healthcare Site",
+      "description": "Healthcare facility site record (Abu Karim, Bawit, or future units).",
+      "type": "object",
+      "properties": {
+        "siteCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "directorate": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 250 },
+        "siteType": { "type": "string", "enum": ["center", "unit", "admin_dept"] },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteCode", "nameAr", "nameEn", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile (Private PII & RBAC)",
+      "description": "Authenticated user account, RBAC role, site assignment, and private contact fields.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["admin", "info_center", "it_officer", "site_manager", "user"] },
+        "assignedSite": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "cctvAuthorized": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "assignedSite", "isActive", "cctvAuthorized", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "Staff Directory Entry (Non-PII)",
+      "description": "Public internal staff metadata without private PII for dropdowns and assignments.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "info_center", "it_officer", "site_manager", "user"] },
+        "assignedSite": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "assignedSite", "isActive", "updatedAt"]
+    },
+    "RoleInvitation": {
+      "title": "Pre-Assigned Staff Invitation",
+      "description": "Admin-issued invitation specifying role and site assignment for a colleague email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "info_center", "it_officer", "site_manager", "user"] },
+        "assignedSite": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "maxLength": 100 },
+        "cctvAuthorized": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "assignedSite", "cctvAuthorized", "createdBy", "createdAt"]
+    },
+    "Asset": {
+      "title": "IT Asset",
+      "description": "Managed hardware/IT asset across healthcare facilities.",
+      "type": "object",
+      "properties": {
+        "assetCode": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": {
+          "type": "string",
+          "enum": ["desktop", "laptop", "printer", "copier", "fax", "network", "fingerprint", "dvr_nvr", "camera", "ups", "other"]
+        },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 100 },
+        "serialNumber": { "type": "string", "maxLength": 100 },
+        "receivedDate": { "type": "string", "maxLength": 32 },
+        "siteId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomOrDept": { "type": "string", "maxLength": 120 },
+        "custodianName": { "type": "string", "maxLength": 120 },
+        "status": {
+          "type": "string",
+          "enum": ["operational", "degraded", "needs_maintenance", "stopped", "out_of_service", "uninspected"]
+        },
+        "specs": { "type": "string", "maxLength": 600 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "macAddress": { "type": "string", "maxLength": 32 },
+        "lastMaintenanceDate": { "type": "string", "maxLength": 32 },
+        "warrantyUntil": { "type": "string", "maxLength": 32 },
+        "imageDataUrl": { "type": "string", "maxLength": 150000 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetCode", "name", "category", "siteId", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AssetMovement": {
+      "title": "Asset Movement",
+      "description": "Transfer history of an IT asset between rooms or sites.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 150 },
+        "fromSiteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toSiteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromRoom": { "type": "string", "maxLength": 120 },
+        "toRoom": { "type": "string", "maxLength": 120 },
+        "fromCustodian": { "type": "string", "maxLength": 120 },
+        "toCustodian": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "movedBy": { "type": "string", "maxLength": 120 },
+        "movedAt": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "assetCode", "assetName", "fromSiteId", "toSiteId", "movedBy", "movedAt", "createdBy", "createdAt"]
+    },
+    "Ticket": {
+      "title": "Help Desk Fault Ticket",
+      "description": "IT and low-current fault report and maintenance resolution workflow.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "siteId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 120 },
+        "deviceCategory": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "problemDescription": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": {
+          "type": "string",
+          "enum": ["new", "open", "in_progress", "awaiting_parts", "escalated", "resolved", "closed"]
+        },
+        "assignedTo": { "type": "string", "maxLength": 120 },
+        "attachmentDataUrl": { "type": "string", "maxLength": 150000 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "rootCause": { "type": "string", "maxLength": 600 },
+        "inspectionSteps": { "type": "string", "maxLength": 1000 },
+        "actionTaken": { "type": "string", "maxLength": 1000 },
+        "partsUsed": { "type": "string", "maxLength": 400 },
+        "repairedAt": { "type": "string", "maxLength": 32 },
+        "resolutionDurationMinutes": { "type": "number" },
+        "technicianName": { "type": "string", "maxLength": 120 },
+        "closureNotes": { "type": "string", "maxLength": 1000 },
+        "dueAt": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketNumber", "siteId", "reporterId", "reporterName", "problemDescription", "priority", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "NetworkDevice": {
+      "title": "Network Infrastructure Device",
+      "description": "Router, switch, patch panel, access point, rack, or ISP uplink.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 150 },
+        "deviceType": { "type": "string", "enum": ["router", "switch", "patch_panel", "access_point", "rack", "isp_line", "cable_trunk"] },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 100 },
+        "roomOrRack": { "type": "string", "maxLength": 120 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "macAddress": { "type": "string", "maxLength": 32 },
+        "totalPorts": { "type": "number" },
+        "uplinkDeviceId": { "type": "string", "maxLength": 128 },
+        "ispProvider": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["operational", "degraded", "stopped", "maintenance"] },
+        "lastCheckDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "code", "name", "deviceType", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "NetworkPoint": {
+      "title": "Network Data Point",
+      "description": "Wall network port mapped to patch panel and switch port.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pointCode": { "type": "string", "maxLength": 64 },
+        "room": { "type": "string", "maxLength": 120 },
+        "pointNumber": { "type": "string", "maxLength": 32 },
+        "switchId": { "type": "string", "maxLength": 128 },
+        "switchName": { "type": "string", "maxLength": 120 },
+        "switchPort": { "type": "string", "maxLength": 32 },
+        "patchPanelPort": { "type": "string", "maxLength": 32 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "status": { "type": "string", "enum": ["active", "inactive", "faulty", "reserved"] },
+        "lastTestDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "pointCode", "room", "pointNumber", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InternetOutage": {
+      "title": "Internet Outage Log",
+      "description": "Records ISP outages, durations, root causes, and corrective actions.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ispProvider": { "type": "string", "maxLength": 120 },
+        "startedAt": { "type": "string", "maxLength": 40 },
+        "endedAt": { "type": "string", "maxLength": 40 },
+        "durationMinutes": { "type": "number" },
+        "cause": { "type": "string", "maxLength": 600 },
+        "actionTaken": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["ongoing", "resolved"] },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "ispProvider", "startedAt", "cause", "status", "recordedBy", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CctvSystem": {
+      "title": "CCTV Camera & Recorder",
+      "description": "Surveillance cameras and DVR/NVR units (authorized users only).",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemType": { "type": "string", "enum": ["dvr_nvr", "camera"] },
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 150 },
+        "locationDirection": { "type": "string", "maxLength": 150 },
+        "cameraType": { "type": "string", "maxLength": 80 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "dvrId": { "type": "string", "maxLength": 128 },
+        "dvrName": { "type": "string", "maxLength": 120 },
+        "channelNumber": { "type": "string", "maxLength": 24 },
+        "imageStatus": { "type": "string", "enum": ["clear", "blurry", "no_signal", "na"] },
+        "recordingStatus": { "type": "string", "enum": ["recording", "stopped", "intermittent"] },
+        "storageCapacity": { "type": "string", "maxLength": 64 },
+        "hddStatus": { "type": "string", "enum": ["healthy", "warning", "failed", "na"] },
+        "lastCheckDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "itemType", "code", "name", "imageStatus", "recordingStatus", "hddStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CctvCheck": {
+      "title": "CCTV Check & Fault Log",
+      "description": "Periodic CCTV inspection checklist and camera/recorder fault records.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkType": { "type": "string", "enum": ["periodic_check", "fault"] },
+        "targetCode": { "type": "string", "maxLength": 64 },
+        "imageVisible": { "type": "boolean" },
+        "recordingHealthy": { "type": "boolean" },
+        "dvrWorking": { "type": "boolean" },
+        "storageHealthy": { "type": "boolean" },
+        "coverageOk": { "type": "boolean" },
+        "faultDescription": { "type": "string", "maxLength": 800 },
+        "actionTaken": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["passed", "open_fault", "resolved"] },
+        "inspectorName": { "type": "string", "maxLength": 120 },
+        "checkDate": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "checkType", "targetCode", "imageVisible", "recordingHealthy", "dvrWorking", "storageHealthy", "coverageOk", "status", "inspectorName", "checkDate", "createdBy", "createdAt"]
+    },
+    "FingerprintDevice": {
+      "title": "Fingerprint Terminal Metadata",
+      "description": "Attendance terminal hardware/connectivity metadata (NO biometric templates stored).",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 150 },
+        "model": { "type": "string", "maxLength": 100 },
+        "serialNumber": { "type": "string", "maxLength": 100 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "macAddress": { "type": "string", "maxLength": 32 },
+        "linkedSoftware": { "type": "string", "maxLength": 120 },
+        "connectionStatus": { "type": "string", "enum": ["connected", "disconnected", "unstable"] },
+        "syncStatus": { "type": "string", "enum": ["synced", "failed", "pending"] },
+        "lastSyncAt": { "type": "string", "maxLength": 40 },
+        "lastMaintenanceAt": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "deviceCode", "name", "connectionStatus", "syncStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FingerprintLog": {
+      "title": "Fingerprint Issue & Settings Log",
+      "description": "Logs connectivity/sync issues and terminal setting modifications.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "deviceCode": { "type": "string", "maxLength": 64 },
+        "logType": { "type": "string", "enum": ["issue", "settings_change"] },
+        "issueCategory": { "type": "string", "enum": ["offline", "sync_failed", "missing_punches", "network_error", "hardware_fault", "settings_update"] },
+        "description": { "type": "string", "maxLength": 800 },
+        "settingsChanged": { "type": "string", "maxLength": 500 },
+        "responsibleName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "resolved", "logged"] },
+        "actionTaken": { "type": "string", "maxLength": 800 },
+        "eventDate": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "deviceId", "deviceCode", "logType", "issueCategory", "description", "responsibleName", "status", "eventDate", "createdBy", "createdAt"]
+    },
+    "LowCurrentSystem": {
+      "title": "Low Current System",
+      "description": "Fire Alarm, Public Address, Intercom, CCTV, Network, UPS, and other low current systems.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "systemCategory": { "type": "string", "enum": ["cctv", "network", "fire_alarm", "public_address", "intercom", "ups", "other"] },
+        "name": { "type": "string", "maxLength": 150 },
+        "components": { "type": "string", "maxLength": 800 },
+        "quantity": { "type": "number" },
+        "manufacturer": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "operationalStatus": { "type": "string", "enum": ["operational", "partial", "needs_inspection", "stopped", "referred"] },
+        "lastInspectionDate": { "type": "string", "maxLength": 32 },
+        "nextInspectionDate": { "type": "string", "maxLength": 32 },
+        "faultsSummary": { "type": "string", "maxLength": 800 },
+        "maintenanceSummary": { "type": "string", "maxLength": 800 },
+        "responsibleAuthority": { "type": "string", "maxLength": 160 },
+        "needsAndRequests": { "type": "string", "maxLength": 800 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "systemCategory", "name", "quantity", "operationalStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LowCurrentInspection": {
+      "title": "Low Current Periodic Inspection & Referral",
+      "description": "Documents periodic follow-ups and referrals to specialized technical authorities.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "systemId": { "type": "string", "maxLength": 128 },
+        "systemName": { "type": "string", "maxLength": 150 },
+        "systemCategory": { "type": "string", "maxLength": 64 },
+        "inspectionDate": { "type": "string", "maxLength": 32 },
+        "nextInspectionDate": { "type": "string", "maxLength": 32 },
+        "findings": { "type": "string", "maxLength": 1000 },
+        "referredToAuthority": { "type": "string", "maxLength": 160 },
+        "referralRef": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["ok", "needs_followup", "referred_specialist"] },
+        "inspectorName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "systemId", "systemName", "inspectionDate", "findings", "status", "inspectorName", "createdBy", "createdAt"]
+    },
+    "UpsUnit": {
+      "title": "UPS Backup Power Unit",
+      "description": "Uninterruptible Power Supply units, batteries, runtime tests, and alerts.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "upsCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 150 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 100 },
+        "capacityVaW": { "type": "string", "maxLength": 64 },
+        "connectedDevices": { "type": "string", "maxLength": 400 },
+        "operationalStatus": { "type": "string", "enum": ["operational", "warning", "stopped"] },
+        "batteryStatus": { "type": "string", "enum": ["healthy", "weak", "replace_immediately"] },
+        "lastTestDate": { "type": "string", "maxLength": 32 },
+        "runtimeMinutes": { "type": "number" },
+        "lastMaintenanceDate": { "type": "string", "maxLength": 32 },
+        "nextMaintenanceDate": { "type": "string", "maxLength": 32 },
+        "needsSpecialist": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "upsCode", "name", "capacityVaW", "operationalStatus", "batteryStatus", "needsSpecialist", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "Consumable & Spare Part",
+      "description": "Toners, drums, cables, RJ45, adapters, PC parts, UPS batteries, network supplies.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "enum": ["toner", "drum", "cables", "rj45", "power_adapter", "pc_parts", "ups_battery", "network_supplies", "other"] },
+        "currentQuantity": { "type": "number" },
+        "minThreshold": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "lastSupplier": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "itemCode", "name", "category", "currentQuantity", "minThreshold", "unit", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "Inventory Stock Movement",
+      "description": "Tracks inbound receipts and outbound disbursements of consumables and parts.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 150 },
+        "movementType": { "type": "string", "enum": ["in", "out"] },
+        "quantity": { "type": "number" },
+        "recipientOrDept": { "type": "string", "maxLength": 150 },
+        "supplier": { "type": "string", "maxLength": 150 },
+        "movementDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "itemId", "itemName", "movementType", "quantity", "movementDate", "recordedBy", "createdBy", "createdAt"]
+    },
+    "PreventiveTask": {
+      "title": "Preventive Maintenance Task",
+      "description": "Daily, weekly, monthly, quarterly, and annual preventive maintenance calendar item.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly", "quarterly", "annual"] },
+        "targetName": { "type": "string", "maxLength": 160 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "checklistItems": { "type": "string", "maxLength": 1200 },
+        "checkResult": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "completed", "overdue"] },
+        "executorName": { "type": "string", "maxLength": 120 },
+        "executedDate": { "type": "string", "maxLength": 32 },
+        "nextCheckDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "frequency", "targetName", "dueDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "Electronic Archive Document",
+      "description": "Official archive document linked to an asset, ticket, or site.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "docType": { "type": "string", "enum": ["device_photo", "handover", "maintenance_report", "fault_memo", "quotation", "warranty", "network_diagram", "inspection_report", "supply_request", "other"] },
+        "linkedEntityType": { "type": "string", "enum": ["site", "asset", "ticket", "low_current", "network"] },
+        "linkedEntityId": { "type": "string", "maxLength": 128 },
+        "linkedEntityCode": { "type": "string", "maxLength": 80 },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "fileDataUrl": { "type": "string", "maxLength": 250000 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "title", "docType", "linkedEntityType", "uploadedBy", "uploadedByName", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "Audit Log Entry",
+      "description": "Immutable trail of user operations across sites and modules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 80 },
+        "module": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 800 },
+        "siteId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "action", "module", "details", "siteId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/sites/{siteId}": {
+      "schema": { "$ref": "#/entities/Site" },
+      "description": "Healthcare facility site definitions."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User RBAC profile and private contact details."
+    },
+    "/staffProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Non-PII staff directory for site assignments and technician lookups."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvitation" },
+      "description": "Admin-issued staff role invitations."
+    },
+    "/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/Asset" },
+      "description": "IT asset inventory across sites."
+    },
+    "/assetMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/AssetMovement" },
+      "description": "Asset movement and custody transfer logs."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Help desk fault reports and repair resolutions."
+    },
+    "/networkDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/NetworkDevice" },
+      "description": "Routers, switches, patch panels, racks, and wireless APs."
+    },
+    "/networkPoints/{pointId}": {
+      "schema": { "$ref": "#/entities/NetworkPoint" },
+      "description": "Network wall data points and patch mappings."
+    },
+    "/internetOutages/{outageId}": {
+      "schema": { "$ref": "#/entities/InternetOutage" },
+      "description": "ISP internet outage incident logs."
+    },
+    "/cctvSystems/{cctvId}": {
+      "schema": { "$ref": "#/entities/CctvSystem" },
+      "description": "CCTV cameras and DVR/NVR recorders."
+    },
+    "/cctvChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/CctvCheck" },
+      "description": "Periodic CCTV checks and fault logs."
+    },
+    "/fingerprintDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/FingerprintDevice" },
+      "description": "Fingerprint terminal hardware metadata (no biometric data)."
+    },
+    "/fingerprintLogs/{logId}": {
+      "schema": { "$ref": "#/entities/FingerprintLog" },
+      "description": "Fingerprint sync/connection issues and settings modification logs."
+    },
+    "/lowCurrentSystems/{sysId}": {
+      "schema": { "$ref": "#/entities/LowCurrentSystem" },
+      "description": "Low current systems inventory and technical authority tracking."
+    },
+    "/lowCurrentInspections/{inspId}": {
+      "schema": { "$ref": "#/entities/LowCurrentInspection" },
+      "description": "Periodic low current inspections and authority referrals."
+    },
+    "/upsUnits/{upsId}": {
+      "schema": { "$ref": "#/entities/UpsUnit" },
+      "description": "UPS backup power units and battery test tracking."
+    },
+    "/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Toners, spare parts, and consumables inventory."
+    },
+    "/inventoryMovements/{movId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Consumables and spare parts stock in/out transactions."
+    },
+    "/preventiveTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PreventiveTask" },
+      "description": "Preventive maintenance calendar tasks and checklists."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Electronic archive documents linked to assets, tickets, or sites."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and operations audit log."
+    }
+  }
+}
